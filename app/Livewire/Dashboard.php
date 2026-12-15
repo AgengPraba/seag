@@ -4,18 +4,21 @@ namespace App\Livewire;
 
 use App\Models\AccessAuditLog;
 use App\Models\ExternalAccessRequest;
-use App\Models\SimrsUserMapping;
 use Livewire\Component;
 
 class Dashboard extends Component
 {
     public function render()
     {
-        $totalRequests = ExternalAccessRequest::count();
-        $approvedRequests = ExternalAccessRequest::where('status', 'approved')->count();
-        $pendingRequests = ExternalAccessRequest::where('status', 'pending')->count();
-        $revokedRequests = ExternalAccessRequest::where('status', 'revoked')->count();
-        $totalMappings = SimrsUserMapping::count();
+        $statusCounts = ExternalAccessRequest::query()
+            ->selectRaw('status, count(*) as aggregate')
+            ->groupBy('status')
+            ->pluck('aggregate', 'status');
+
+        $totalRequests = $statusCounts->sum();
+        $approvedRequests = (int) ($statusCounts['approved'] ?? 0);
+        $pendingRequests = (int) ($statusCounts['pending'] ?? 0);
+        $revokedRequests = (int) ($statusCounts['revoked'] ?? 0);
 
         $recentAudits = AccessAuditLog::latest('created_at')->take(7)->get();
         $recentRequests = ExternalAccessRequest::latest('created_at')->take(5)->get();
@@ -25,7 +28,6 @@ class Dashboard extends Component
             'approvedRequests' => $approvedRequests,
             'pendingRequests' => $pendingRequests,
             'revokedRequests' => $revokedRequests,
-            'totalMappings' => $totalMappings,
             'recentAudits' => $recentAudits,
             'recentRequests' => $recentRequests,
         ])->layout('components.layouts.app', ['title' => 'Dashboard']);

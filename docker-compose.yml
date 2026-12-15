@@ -1,0 +1,124 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: seag-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+      # Internal LAN-only port for SIMRS CI3 -> SEAG Internal API (DO NOT expose in FortiGate)
+      - "${INTERNAL_API_BIND_IP:-0.0.0.0}:8080:8080"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL}
+      SEAG_PUBLIC_DOMAIN: ${SEAG_PUBLIC_DOMAIN}
+      KEYCLOAK_PUBLIC_DOMAIN: ${KEYCLOAK_PUBLIC_DOMAIN}
+      SIMRS_PUBLIC_DOMAIN: ${SIMRS_PUBLIC_DOMAIN}
+      SIMRS_UPSTREAM_URL: ${SIMRS_UPSTREAM_URL}
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - seag_public:/var/www/html/public:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      seag-app:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    networks:
+      - seag_net
+
+  seag-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: seag-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_CONNECTION: pgsql
+      DB_HOST: seag-db
+      DB_PORT: 5432
+      DB_DATABASE: ${SEAG_DB_NAME:-seag}
+      DB_USERNAME: ${SEAG_DB_USER:-seag}
+      DB_PASSWORD: ${SEAG_DB_PASSWORD}
+    volumes:
+      - seag_public:/shared/public
+      - seag_storage:/var/www/html/storage
+    depends_on:
+      seag-db:
+        condition: service_healthy
+    networks:
+      - seag_net
+
+  seag-db:
+    image: postgres:16-alpine
+    container_name: seag-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SEAG_DB_NAME:-seag}
+      POSTGRES_USER: ${SEAG_DB_USER:-seag}
+      POSTGRES_PASSWORD: ${SEAG_DB_PASSWORD}
+    volumes:
+      - seag_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SEAG_DB_USER:-seag} -d ${SEAG_DB_NAME:-seag}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - seag_net
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: seag-keycloak
+    restart: unless-stopped
+    command: start
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/${KC_DB_NAME:-keycloak}
+      KC_DB_USERNAME: ${KC_DB_USER:-keycloak}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+      KC_HOSTNAME: https://${KEYCLOAK_PUBLIC_DOMAIN}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    networks:
+      - seag_net
+
+  keycloak-db:
+    image: postgres:16-alpine
+    container_name: seag-keycloak-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${KC_DB_NAME:-keycloak}
+      POSTGRES_USER: ${KC_DB_USER:-keycloak}
+      POSTGRES_PASSWORD: ${KC_DB_PASSWORD}
+    volumes:
+      - keycloak_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${KC_DB_USER:-keycloak} -d ${KC_DB_NAME:-keycloak}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - seag_net
+
+networks:
+  seag_net:
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:
+  seag_public:
+  seag_storage:
+  seag_db_data:
+  keycloak_db_data:
+

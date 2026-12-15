@@ -10,6 +10,7 @@ use App\Services\AuditLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Symfony\Component\HttpFoundation\IpUtils;
 
 class AccessVerificationController extends Controller
 {
@@ -18,22 +19,44 @@ class AccessVerificationController extends Controller
      */
     public function verify(Request $request): JsonResponse
     {
+        // 0. Optional IP allowlist check for Internal API
+        $allowedIps = config('gateway.internal_api.allowed_ips', []);
+        if ($allowedIps !== [] && ! IpUtils::checkIp((string) $request->ip(), $allowedIps)) {
+            AuditLogService::log(
+                eventType: 'internal_api.ip_blocked',
+                actorType: 'service',
+                actorId: (string) ($request->header('X-Gateway-Service-ID') ?? 'unknown'),
+                eventStatus: 'denied',
+                description: 'Akses ke Internal API ditolak: IP sumber tidak termasuk dalam daftar yang diizinkan.',
+                metadata: ['ip' => $request->ip()]
+            );
+
+            return response()->json([
+                'allowed' => false,
+                'status' => 'forbidden',
+                'message' => 'Source IP is not allowed.',
+            ], 403);
+        }
+
         // 1. Authenticate Service Client (CI3)
         $serviceId = $request->header('X-Gateway-Service-ID');
-        $serviceSecret = $request->header('X-Gateway-Service-Secret');
-        $configuredInternalSecret = env('INTERNAL_API_SERVICE_SECRET');
+        $serviceSecret = (string) $request->header('X-Gateway-Service-Secret', '');
+        $configuredInternalSecret = (string) config('gateway.internal_api.service_secret', '');
 
         $isAuthorized = false;
 
-        if ($configuredInternalSecret && $serviceSecret === $configuredInternalSecret) {
+        if ($configuredInternalSecret !== '' && $serviceSecret !== '' && hash_equals($configuredInternalSecret, $serviceSecret)) {
             $isAuthorized = true;
-        } elseif ($serviceId && $serviceSecret) {
+        } elseif ($serviceId && $serviceSecret !== '') {
             $client = GatewayServiceClient::where('client_id', $serviceId)
                 ->where('status', 'active')
                 ->first();
 
             if ($client && Hash::check($serviceSecret, $client->client_secret)) {
-                $isAuthorized = true;
+                $clientAllowedIps = is_array($client->allowed_ips) ? $client->allowed_ips : [];
+                if ($clientAllowedIps === [] || IpUtils::checkIp((string) $request->ip(), $clientAllowedIps)) {
+                    $isAuthorized = true;
+                }
             }
         }
 

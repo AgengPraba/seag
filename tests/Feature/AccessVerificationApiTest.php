@@ -18,9 +18,8 @@ class AccessVerificationApiTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['app.internal_api_service_secret' => $this->serviceSecret]);
-        putenv("INTERNAL_API_SERVICE_SECRET={$this->serviceSecret}");
-        $_ENV['INTERNAL_API_SERVICE_SECRET'] = $this->serviceSecret;
+        config(['gateway.internal_api.service_secret' => $this->serviceSecret]);
+        config(['gateway.internal_api.allowed_ips' => []]);
     }
 
     public function test_rejects_unauthorized_service_client(): void
@@ -132,6 +131,24 @@ class AccessVerificationApiTest extends TestCase
                 'allowed' => true,
                 'status' => 'approved',
                 'simrs_user_id' => '2048',
+            ]);
+    }
+
+    public function test_blocks_request_from_unlisted_ip_when_allowlist_configured(): void
+    {
+        config(['gateway.internal_api.allowed_ips' => ['10.21.16.101']]);
+
+        $response = $this->postJson('/internal/v1/access/verify', [
+            'issuer' => 'https://sso.rsud-tidar.id/realms/rsud',
+            'subject' => 'test-sub-123',
+        ], [
+            'X-Gateway-Service-Secret' => $this->serviceSecret,
+        ]);
+
+        $response->assertStatus(403)
+            ->assertJson([
+                'allowed' => false,
+                'status' => 'forbidden',
             ]);
     }
 }

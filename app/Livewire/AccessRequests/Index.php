@@ -103,7 +103,7 @@ class Index extends Component
             return;
         }
 
-        $request = ExternalAccessRequest::findOrFail($this->selectedRequestId);
+        $request = ExternalAccessRequest::with('mapping')->findOrFail($this->selectedRequestId);
         $adminId = Auth::id();
 
         DB::transaction(function () use ($request, $adminId) {
@@ -168,7 +168,7 @@ class Index extends Component
 
     public function render()
     {
-        $query = ExternalAccessRequest::with(['requestedBy', 'approvedBy', 'mapping'])
+        $query = ExternalAccessRequest::with('mapping')
             ->latest('created_at');
 
         if ($this->search) {

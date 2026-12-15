@@ -44,7 +44,7 @@ class Index extends Component
     public function openCreateModal()
     {
         $this->reset(['selectedMappingId', 'subject', 'simrs_user_id', 'access_request_id']);
-        $this->issuer = env('KEYCLOAK_BASE_URL', 'https://sso.rsud-tidar.id') . '/realms/' . env('KEYCLOAK_REALM', 'rsud');
+        $this->issuer = (string) config('gateway.keycloak.issuer');
         $this->status = 'active';
         $this->showModal = true;
     }
@@ -151,7 +151,9 @@ class Index extends Component
             });
         }
 
-        $eligibleRequests = ExternalAccessRequest::where('status', 'approved')->get();
+        $eligibleRequests = $this->showModal
+            ? ExternalAccessRequest::where('status', 'approved')->get(['id', 'employee_id', 'employee_name'])
+            : collect();
 
         return view('livewire.user-mappings.index', [
             'mappings' => $query->paginate(10),
