@@ -1,0 +1,12 @@
+# Override untuk uji coba lokal di VM Ubuntu (tanpa FortiGate / tanpa domain publik).
+# Jalankan dengan:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+
+services:
+  caddy:
+    volumes:
+      - ./docker/caddy/Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - seag_public:/var/www/html/public:ro
+      - caddy_data:/data
+      - caddy_config:/config
+

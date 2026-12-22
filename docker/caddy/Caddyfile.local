@@ -1,0 +1,108 @@
+{
+	local_certs
+}
+
+(security_headers) {
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-X-Powered-By
+	}
+}
+
+# ==============================================================================
+# 1. SEAG Administrator Portal (Local HTTPS via Caddy Internal CA)
+# ==============================================================================
+{$SEAG_PUBLIC_DOMAIN} {
+	tls internal
+	import security_headers
+	encode zstd gzip
+
+	request_body {
+		max_size 12MB
+	}
+
+	# Block Internal API from external/public hostname
+	respond /internal/* 403
+
+	root * /var/www/html/public
+	php_fastcgi seag-app:9000
+	file_server
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+# ==============================================================================
+# 2. Keycloak Identity Provider (Local HTTPS via Caddy Internal CA)
+# ==============================================================================
+{$KEYCLOAK_PUBLIC_DOMAIN} {
+	tls internal
+	import security_headers
+	encode zstd gzip
+
+	request_body {
+		max_size 5MB
+	}
+
+	reverse_proxy keycloak:8080
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+# ==============================================================================
+# 3. SIMRS Dev on Windows (10.21.16.101:88/simrs-dev/...)
+# ==============================================================================
+{$SIMRS_PUBLIC_DOMAIN} {
+	tls internal
+	import security_headers
+	encode zstd gzip
+
+	request_body {
+		max_size 25MB
+	}
+
+	reverse_proxy {$SIMRS_UPSTREAM_URL} {
+		header_up X-Real-IP {remote_host}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+# ==============================================================================
+# 4. Internal LAN-Only Listener for Windows SIMRS Dev CI3 -> SEAG API
+# ==============================================================================
+:8080 {
+	request_body {
+		max_size 1MB
+	}
+
+	@allowed_internal {
+		path /internal/v1/* /up
+	}
+
+	handle @allowed_internal {
+		root * /var/www/html/public
+		php_fastcgi seag-app:9000
+	}
+
+	handle {
+		respond 404
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
+
